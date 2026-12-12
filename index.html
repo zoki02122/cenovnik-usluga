@@ -316,6 +316,7 @@
   }
   .reminder-row input:focus{outline:none; border-color:var(--focus-line);}
   .last-backup-note{font-size:11.5px; color:var(--text-faint); margin-top:10px;}
+  .set-hint.backup-hint{margin:2px 4px 18px;}
   .set-hint{font-size:12.5px; color:var(--text-faint); line-height:1.4; margin:10px 2px 0;}
   .save-settings-btn{
     width:100%; margin-top:6px;
@@ -691,7 +692,7 @@ html[data-theme="koza"]{
 </div>
 
 <!-- PODEŠAVANJA: ceo ekran sa pločicama pravi se u JS-u (openSettingsScreen) -->
-<input type="file" id="importFile" accept="application/json">
+<input type="file" id="importFile" accept=".json,.txt,application/json,text/plain">
 
 <!-- QR CODE VIEWER -->
 <div class="modal-overlay qr-overlay" id="qrViewOverlay">
@@ -856,13 +857,13 @@ function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top *
     reminderDays: 7
   };
 
-  var APP_VERSION = 4; /* svaka objava: +1, isti broj u sw.js (CACHE_NAME) i u linku ?v=N */
+  var APP_VERSION = 5; /* svaka objava: +1, isti broj u sw.js (CACHE_NAME) i u linku ?v=N */
   var CAT_ORDER = ["putnicka","dzip","kombi"];
 
-  function loadData(){
+  function loadData(rawOverride){
     var data;
     try{
-      var raw = localStorage.getItem(STORAGE_KEY);
+      var raw = arguments.length ? rawOverride : localStorage.getItem(STORAGE_KEY);
       data = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(DEFAULT_DATA));
     }catch(e){
       data = JSON.parse(JSON.stringify(DEFAULT_DATA));
@@ -934,18 +935,71 @@ function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top *
   }
 
   function saveData(){
-    try{
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(DATA));
-      return true;
-    }catch(e){
-      return false;
-    }
+    return persistChecked(STORAGE_KEY, JSON.stringify(DATA));
   }
 
   var DATA = loadData();
   var state = { activeCat: "putnicka" };
 
   // ---------- Obaveštenja: modul obavestenja (showNote) gore; greške sa {warn:true} ----------
+
+  /* MODUL bekap-bezbednost v1 */
+  /* izvor: Apoteka v54. Prilagođeno Cenovniku: kopija = isto što i Izvezi (DATA + tema), ime cenovnik-kopija-…txt,
+     posle uspeha beleži lastBackup kao Izvezi. Neuspeo upis u memoriju se ne guta: crveno „NIJE SAČUVANO!“ gore,
+     najviše jednom u 4 s; dok ono stoji, zelene potvrde se ne prikazuju (showNote proverava saveFailActive). */
+  function lsSet(key, val){ try{ localStorage.setItem(key, val); return true; }catch(e){ return false; } }
+  var _saveFailAt = 0;
+  function warnSaveFailed(){
+    var n = Date.now(); if(n - _saveFailAt < 4000) return; _saveFailAt = n;
+    showNote("NIJE SAČUVANO! Memorija je puna ili nedostupna — odmah podeli kopiju.", {warn:true});
+  }
+  function saveFailActive(){ return Date.now() - _saveFailAt < 6000; }
+  window.saveFailActive = saveFailActive;   /* showNote (modul obavestenja) je van ove funkcije */
+  function persistChecked(key, val){ if(!lsSet(key, val)){ warnSaveFailed(); return false; } return true; }
+  function buildBackup(){ return Object.assign({}, DATA, { theme: getTheme() }); }
+  /* „Podeli kopiju“ — Androidov meni za deljenje (Google Drive, mejl…). Chrome ne deli .json (Chromium
+     share_service_impl.cc), .txt/text/plain da → isti JSON u fajlu .txt. navigator.share se zove odmah u dodiru.
+     Drive za ime fajla uzima NASLOV deljenja → title = ime fajla. Bekap se beleži tek kad deljenje uspe. */
+  function backupShareName(){
+    var d = new Date(), p = function(n){ return String(n).padStart(2, "0"); };
+    return "cenovnik-kopija-" + d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "-" + p(d.getHours()) + "." + p(d.getMinutes()) + ".txt";
+  }
+  function canShareBackup(){
+    try{ return !!(navigator.canShare && navigator.share && navigator.canShare({ files:[ new File(["{}"], "proba.txt", {type:"text/plain"}) ] })); }
+    catch(e){ return false; }
+  }
+  function markBackupDone(){
+    DATA.lastBackup = Date.now();
+    saveData();
+    refreshLastBackupNote();
+    checkBackupBanner();
+  }
+  function shareBackup(){
+    var file, name = backupShareName();
+    try{ file = new File([JSON.stringify(buildBackup(), null, 2)], name, {type:"text/plain"}); }
+    catch(e){ showNote("Deljenje nije uspelo: " + (e && e.message ? e.message : e), {warn:true}); return; }
+    navigator.share({ files:[file], title: name }).then(function(){
+      markBackupDone();
+      showNote("Kopija je podeljena");
+    }).catch(function(err){
+      if(err && err.name === "AbortError") return;   /* zatvoren meni nije greška */
+      showNote("Deljenje nije uspelo: " + (err && err.message ? err.message : err), {warn:true});
+    });
+  }
+  /* trajno čuvanje — Chrome sam odlučuje, bez prozora (web.dev/articles/persistent-storage) */
+  var storagePersisted = null;
+  function requestPersistentStorage(){
+    if(!(navigator.storage && navigator.storage.persist)) return;
+    navigator.storage.persisted().then(function(p){ return p ? true : navigator.storage.persist(); }).then(function(p){
+      storagePersisted = !!p;
+      var el = document.getElementById("persistHint"); if(el) el.textContent = persistHintText();
+    }).catch(function(){});
+  }
+  function persistHintText(){
+    if(storagePersisted === null) return "";
+    return storagePersisted ? "✓ Chrome čuva podatke ove aplikacije trajno (ne briše ih sam kad ponestane mesta)."
+                            : "Chrome nije odobrio trajno čuvanje — redovno pravi rezervnu kopiju.";
+  }
 
   // ---------- Back-button handling for overlays (same pattern proven in Kućna apoteka) ----------
   // Every overlay we open pushes one history entry. A real back-button press pops it and
@@ -1533,7 +1587,7 @@ function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top *
   }
   function setTheme(id){
     if(!validTheme(id)) return;
-    try{ localStorage.setItem(LS_THEME, id); }catch(e){}
+    persistChecked(LS_THEME, id);
     applyTheme(id);
   }
   function themeOptionsHtml(){
@@ -1556,6 +1610,15 @@ function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top *
   function fmtDateShort(ts){
     var d = new Date(ts);
     return pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() + ".";
+  }
+
+  // pločica-radnja (na ekranu Rezervna kopija): id umesto data-tile; subId = podnaslov koji se kasnije menja
+  function actionTileHtml(id, icon, title, sub, subId){
+    return '<button type="button" class="set-tile" id="'+id+'">'+
+      '<span class="tile-icon">'+icon+'</span>'+
+      '<span class="tile-text"><span class="tile-title">'+escapeHtml(title)+'</span>'+
+      ((sub || subId) ? '<span class="tile-sub"'+(subId ? ' id="'+subId+'"' : '')+'>'+escapeHtml(sub || "")+'</span>' : '')+'</span>'+
+      '<span class="tile-chev">›</span></button>';
   }
 
   function tileHtml(key, icon, title, sub){
@@ -1633,25 +1696,26 @@ function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top *
       body.querySelector("#saveSettingsBtn").addEventListener("click", saveSettingsPrices);
     } else if(key === "backup"){
       body = setSettingsView("Rezervna kopija",
-        '<div class="settings-section">'+
-          '<div class="settings-section-title">Bekap podataka</div>'+
-          '<div class="set-card">'+
-            '<div class="backup-row">'+
-              '<button class="backup-btn" id="exportBtn">'+
-                '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>'+
-                'Izvezi (JSON)'+
-              '</button>'+
-              '<button class="backup-btn" id="importBtn">'+
-                '<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>'+
-                'Uvezi (JSON)'+
-              '</button>'+
-            '</div>'+
-            '<div class="last-backup-note" id="lastBackupNote"></div>'+
-          '</div>'+
-        '</div>');
+        actionTileHtml("exportBtn", "💾", "Rezervna kopija - izvezi", "", "lastBackupNote") +
+        (canShareBackup() ? actionTileHtml("shareBackupBtn", "📤", "Rezervna kopija - podeli", "Google Drive, mejl…") : "") +
+        actionTileHtml("importBtn", "📂", "Rezervna kopija - uvezi", "") +
+        '<div class="set-hint backup-hint">Rezervna kopija čuva sve cene i podešavanja odjednom. Fascikla je na telefonu; „podeli“ šalje kopiju van telefona (npr. Google Drive).</div>' +
+        (backupDirSupported() ?
+          actionTileHtml("backupDirBtn", "📁", "Fascikla za kopiju", "", "backupDirName") +
+          actionTileHtml("backupDirForget", "↩️", "Ne koristi fasciklu (preuzimanje)", "") +
+          '<div class="set-hint backup-hint">Kad je fascikla izabrana, izvoz ide pravo u nju (Chrome jednom pita „Dozvoli“). Čuvaju se poslednje ' + BACKUP_KEEP + ' kopije, starije se same brišu.</div>'
+        : "") +
+        '<div class="set-hint backup-hint" id="persistHint">' + persistHintText() + '</div>');
       body.querySelector("#exportBtn").addEventListener("click", doExportBackup);
       body.querySelector("#importBtn").addEventListener("click", function(){ importFile.click(); });
+      var shareBtn = body.querySelector("#shareBackupBtn");
+      if(shareBtn) shareBtn.addEventListener("click", shareBackup);
+      var dirBtn = body.querySelector("#backupDirBtn");
+      if(dirBtn) dirBtn.addEventListener("click", chooseBackupDir);
+      var forgetBtn = body.querySelector("#backupDirForget");
+      if(forgetBtn) forgetBtn.addEventListener("click", forgetBackupDir);
       refreshLastBackupNote();
+      refreshBackupDirRow();
     } else if(key === "reminder"){
       body = setSettingsView("Podsetnik za bekap",
         '<div class="set-card"><div class="reminder-row">'+
@@ -1833,23 +1897,107 @@ function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top *
   document.getElementById("openSettings").addEventListener("click", openSettingsScreen);
 
   // ---------- Export / Import ----------
-  function doExportBackup(){
-    var payload = JSON.stringify(Object.assign({}, DATA, { theme: getTheme() }), null, 2);
-    var blob = new Blob([payload], {type:"application/json"});
+  /* Fascikla za kopiju (uzor Zakazivanje v31): bira se jednom (showDirectoryPicker, Chrome za Android od 132);
+     izvoz ide pravo u nju, čuvaju se poslednje BACKUP_KEEP kopije. Dozvola se traži odmah na dodir (Chrome traži svež dodir).
+     Bez fascikle ili kad ona nije dostupna → preuzimanje. Fascikla se pamti u maloj bazi cenovnik-uredjaj (ne ide u kopiju). */
+  var BACKUP_KEEP = 3;
+  var BACKUP_NAME_RE = /^cenovnik-usluga-bekap-\d{4}-\d{2}-\d{2}\.json$/;
+  var backupDirHandle = null;
+  function backupDirSupported(){ return "showDirectoryPicker" in window; }
+  function devDb(){
+    return new Promise(function(res, rej){
+      var r = indexedDB.open("cenovnik-uredjaj", 1);
+      r.onupgradeneeded = function(){ r.result.createObjectStore("kv"); };
+      r.onsuccess = function(){ res(r.result); }; r.onerror = function(){ rej(r.error); };
+    });
+  }
+  async function backupDirSave(h){
+    var db = await devDb();
+    await new Promise(function(res, rej){ var tx = db.transaction("kv", "readwrite"); var st = tx.objectStore("kv");
+      if(h) st.put(h, "fascikla"); else st.delete("fascikla"); tx.oncomplete = res; tx.onerror = function(){ rej(tx.error); }; });
+    db.close();
+  }
+  async function backupDirLoad(){
+    if(!backupDirSupported() || !window.indexedDB) return;
+    try{
+      var db = await devDb();
+      backupDirHandle = await new Promise(function(res, rej){ var r = db.transaction("kv").objectStore("kv").get("fascikla");
+        r.onsuccess = function(){ res(r.result || null); }; r.onerror = function(){ rej(r.error); }; });
+      db.close();
+    }catch(e){ backupDirHandle = null; }
+    refreshBackupDirRow();
+  }
+  async function chooseBackupDir(){
+    try{
+      var h = await window.showDirectoryPicker({ mode:"readwrite", id:"cenovnik-kopija" });
+      backupDirHandle = h;
+      await backupDirSave(h);
+      showNote("Fascikla izabrana: " + h.name);
+    }catch(e){
+      if(e && e.name !== "AbortError") showNote("Fascikla nije izabrana.", {warn:true});
+    }
+    refreshBackupDirRow();
+  }
+  async function forgetBackupDir(){
+    backupDirHandle = null;
+    try{ await backupDirSave(null); }catch(e){}
+    showNote("Rezervna kopija ide ponovo preko preuzimanja.");
+    refreshBackupDirRow();
+  }
+  function refreshBackupDirRow(){
+    var el = document.getElementById("backupDirName");
+    if(el) el.textContent = backupDirHandle ? backupDirHandle.name : "Nije izabrana (preuzimanje)";
+    var f = document.getElementById("backupDirForget");
+    if(f) f.style.display = backupDirHandle ? "" : "none";
+  }
+  async function ensureDirPermission(dir){
+    try{
+      var perm = await dir.queryPermission({ mode:"readwrite" });
+      if(perm !== "granted") perm = await dir.requestPermission({ mode:"readwrite" });
+      return perm === "granted";
+    }catch(e){ return false; }
+  }
+  async function writeBackupToDir(dir, blob, fileName){
+    var fh = await dir.getFileHandle(fileName, { create:true });
+    var w = await fh.createWritable();
+    await w.write(blob);
+    await w.close();
+    try{
+      var names = [];
+      for await (var entry of dir.entries()){ if(entry[1].kind === "file" && BACKUP_NAME_RE.test(entry[0])) names.push(entry[0]); }
+      names.sort().reverse();
+      for(var k = BACKUP_KEEP; k < names.length; k++) await dir.removeEntry(names[k]);
+    }catch(e){}
+  }
+  function downloadBackup(blob, fileName){
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
-    var stamp = new Date().toISOString().slice(0,10);
-    a.href = url;
-    a.download = "cenovnik-usluga-bekap-"+stamp+".json";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    DATA.lastBackup = Date.now();
-    saveData();
-    refreshLastBackupNote();
-    checkBackupBanner();
-    showNote("Bekap izvezen");
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+  }
+  var _backupBusy = false;
+  async function doExportBackup(){
+    if(_backupBusy) return;
+    _backupBusy = true;
+    try{
+      var dirOk = backupDirHandle ? await ensureDirPermission(backupDirHandle) : false;
+      var blob = new Blob([JSON.stringify(buildBackup(), null, 2)], {type:"application/json"});
+      var d = new Date(), p2 = function(n){ return String(n).padStart(2, "0"); };
+      var fileName = "cenovnik-usluga-bekap-" + d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + ".json";
+      var msg;
+      if(backupDirHandle && dirOk){
+        try{ await writeBackupToDir(backupDirHandle, blob, fileName); msg = "Rezervna kopija upisana u „" + backupDirHandle.name + "“."; }
+        catch(e){ downloadBackup(blob, fileName); msg = "Fascikla nije dostupna — kopija sačuvana preuzimanjem."; }
+      } else {
+        downloadBackup(blob, fileName);
+        msg = backupDirHandle ? "Fascikla nije dostupna — kopija sačuvana preuzimanjem." : "Rezervna kopija preuzeta: „" + fileName + "“.";
+      }
+      markBackupDone();
+      showNote(msg);
+    }catch(e){
+      showNote("Rezervna kopija nije uspela.", {warn:true});
+    }finally{ _backupBusy = false; }
   }
 
   var importFile = document.getElementById("importFile");
@@ -1886,21 +2034,21 @@ function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top *
   });
 
   function loadDataFromObject(obj){
-    // reuse same normalization as loadData(), but from an in-memory object instead of localStorage
-    var tmpKey = STORAGE_KEY + "_tmp_import";
-    localStorage.setItem(tmpKey, JSON.stringify(obj));
-    var backupRaw = localStorage.getItem(STORAGE_KEY);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
-    var normalized = loadData();
-    localStorage.removeItem(tmpKey);
-    if(backupRaw !== null) localStorage.setItem(STORAGE_KEY, backupRaw);
-    return normalized;
+    // ista provera kao loadData(), ali iz objekta u memoriji (ništa se ne upisuje dok uvoz ne uspe)
+    return loadData(JSON.stringify(obj));
   }
 
   // ---------- Backup reminder banner ----------
   var backupBanner = document.getElementById("backupBanner");
   var backupBannerText = document.getElementById("backupBannerText");
-  document.getElementById("backupBannerBtn").addEventListener("click", doExportBackup);
+  /* traka-podsetnik: kad telefon ume, nudi „Podeli kopiju“ (van telefona), inače „Izvezi sad“ */
+  var backupBannerBtn = document.getElementById("backupBannerBtn");
+  if(canShareBackup()){
+    backupBannerBtn.textContent = "Podeli kopiju";
+    backupBannerBtn.addEventListener("click", shareBackup);
+  } else {
+    backupBannerBtn.addEventListener("click", doExportBackup);
+  }
   function checkBackupBanner(){
     var days = DATA.reminderDays || 7;
     if(!DATA.lastBackup){
@@ -1972,6 +2120,8 @@ function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top *
   renderTabs();
   renderCardList();
   checkBackupBanner();
+  requestPersistentStorage();
+  backupDirLoad();
 
   // ---------- PWA: register service worker ----------
   if("serviceWorker" in navigator){
