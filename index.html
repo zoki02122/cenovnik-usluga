@@ -350,14 +350,19 @@
   .exit-emo{font-size:44px; vertical-align:-14px; margin-right:6px;}
   .ic-svg{display:none;}
 
-  .toast{
-    position:fixed; bottom:26px; left:50%; transform:translateX(-50%);
-    background:var(--bg-elev-2); border:1px solid var(--border);
-    color:var(--text); font-size:13.5px; font-weight:600;
-    padding:11px 20px; border-radius:24px; z-index:300;
-    opacity:0; pointer-events:none; transition:opacity 0.25s;
-  }
-  .toast.show{opacity:1;}
+  /* MODUL obavestenja v3 */
+  /* boje obaveštenja: iste u svim temama (zelena = uspeh, crvena = greška), kao u drugim aplikacijama */
+  :root{ --green:#4A9D68; --coral:#C25B4A; --bg-card:var(--bg-elev); }
+  /* ---- v49: obaveštenja gore (kao Troškovi) ---- */
+  :root{ --note-h:calc(100px + env(safe-area-inset-top,0px)); --pop-top:80px; }
+  #noteTop{ display:none; position:fixed; top:0; left:0; right:0; z-index:500; padding:calc(8px + env(safe-area-inset-top,0px)) 12px 0; box-sizing:border-box; background:transparent; pointer-events:none; }
+  #noteTop .note-bar{ pointer-events:auto; cursor:pointer; touch-action:none; background:color-mix(in srgb, var(--note-c) 22%, var(--bg-card)); box-shadow:0 6px 22px rgba(0,0,0,.28); }   /* v2 */
+  #noteTop.on{ display:block; }
+  .note-bar{ --note-c:var(--green); max-width:520px; margin:0 auto; height:92px; box-sizing:border-box; display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:14px; background:color-mix(in srgb, var(--note-c) 25%, var(--bg)); border:1.5px solid color-mix(in srgb, var(--note-c) 55%, var(--bg)); color:var(--text); font-family:var(--font-ui); font-size:21px; font-weight:600; line-height:1.2; overflow:hidden; }
+  .note-bar.warn{ --note-c:var(--coral); }
+  .note-bar .note-ic{ flex:none; width:40px; height:40px; box-sizing:border-box; border-radius:50%; border:2px solid var(--note-c); color:var(--note-c); display:flex; align-items:center; justify-content:center; }
+  .note-bar .note-tx{ min-width:0; flex:1; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere; }
+  .note-bar.warn .note-tx{ font-size:17px; -webkit-line-clamp:3; }
 
   input[type=file]{display:none;}
 
@@ -480,7 +485,7 @@ html[data-theme="ponoc-srebro"]{
 :is([data-theme="ponoc"],[data-theme="ponoc-srebro"]) .pc-tag{border-color:#34363C; color:#9A9A9F;}
 :is([data-theme="ponoc"],[data-theme="ponoc-srebro"]) .modal-sheet{background:var(--card-shine), #1E2024;}
 :is([data-theme="ponoc"],[data-theme="ponoc-srebro"]) .modal-title{font-weight:600;}
-:is([data-theme="ponoc"],[data-theme="ponoc-srebro"]) :is(.confirm-box,.toast){background:var(--card-shine), #1E2024; border:1px solid #34363C;}
+:is([data-theme="ponoc"],[data-theme="ponoc-srebro"]) :is(.confirm-box){background:var(--card-shine), #1E2024; border:1px solid #34363C;}
 :is([data-theme="ponoc"],[data-theme="ponoc-srebro"]) :is(.field-input,.pr-field input,.reminder-row input){background:#000; border:1px solid #34363C;}
 :is([data-theme="ponoc"],[data-theme="ponoc-srebro"]) :is(.btn-cancel,.confirm-cancel,.backup-btn){background:#000; border:1px solid #34363C; color:var(--text);}
 :is([data-theme="ponoc"],[data-theme="ponoc-srebro"]) :is(.btn-delete,.confirm-ok){background:#000; border:1px solid #C25B4A; color:#C25B4A;}
@@ -555,7 +560,6 @@ html[data-theme="banka"]{
 [data-theme="banka"] .gear-btn{box-shadow:0 1px 2px rgba(14,39,71,.06);}
 [data-theme="banka"] .tab-pill{color:#6B6F78;}
 [data-theme="banka"] .fab svg{stroke:#E8CE92;}
-[data-theme="banka"] .toast{background:#18202E; border-color:#18202E; color:#FFFFFF;}
 
 /* ================= TEMA: KOŽNI ROKOVNIK ================= */
 html[data-theme="koza"]{
@@ -581,7 +585,6 @@ html[data-theme="koza"]{
 [data-theme="koza"] .h-title .t1{font-family:"TR Script",cursive; font-size:29px; font-weight:700; color:#1F3A2E; line-height:1.1; letter-spacing:0;}
 [data-theme="koza"] .tab-pill{color:#7A6F5B;}
 [data-theme="koza"] .fab svg{stroke:#EAD6A2;}
-[data-theme="koza"] .toast{background:#1F3A2E; border-color:#1F3A2E; color:#EAD6A2;}
 
 /* ================= AKTIVNA STANJA (na kraju, da ih pravila oblika ne pregaze) ================= */
 :is([data-theme="banka"],[data-theme="ponoc"],[data-theme="ponoc-srebro"],[data-theme="koza"]) .tab-pill.active{background:var(--tab-on-bg); border-color:var(--tab-on-line); color:var(--tab-on-text); box-shadow:var(--tab-on-shine); font-weight:600;}
@@ -734,8 +737,66 @@ html[data-theme="koza"]{
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
 
+<script>
+/* MODUL obavestenja v3 */
+/* izvor: Troškovi v49 (v2: Zakazivanje v96, v1: Apoteka v49)
+v3: obaveštenje gurnuto nagore (>30 px) odlazi; prati prst; manje ili nadole → vraća se (touch-action:none u CSS).
+Obaveštenja gore: showNote(tekst, {warn, ms}); 4 s / greška 6 s; bez ✕; čeka podignut prst.
+v2 (Zoran 6.12.2026): obaveštenje LEBDI preko gornjeg reda — ekran se NE spušta (v1 body.noting je trzao ekran, gubilo se
+mesto rada, red u izmeni padao pod tastaturu). Dodir na obaveštenje ga zatvara; dodir ne prolazi do dugmeta ispod; fokus ostaje.
+body.noting ostaje samo kao znak (npr. zabrana povlačenja za osvežavanje), ništa ne pomera. Uz modul ide obavestenja.css.
+*/
+let _note = null, _noteTimer = null, _noteWait = false, _ptrDown = 0;
+document.addEventListener('pointerdown', ()=>{ _ptrDown++; }, true);
+const _notePtrUp = ()=>{ _ptrDown = Math.max(0, _ptrDown-1); if(_ptrDown===0 && _noteWait){ _noteWait = false; hideNote(); } };
+document.addEventListener('pointerup', _notePtrUp, true);
+document.addEventListener('pointercancel', _notePtrUp, true);
+function showNote(msg, opt){
+  opt = opt || {};
+  if(!opt.warn && typeof saveFailActive==='function' && saveFailActive()) return;   /* v54: ne prekrivati „NIJE SAČUVANO!“ */
+  _note = { text: String(msg), warn: !!opt.warn };
+  clearTimeout(_noteTimer); _noteWait = false;
+  _noteTimer = setTimeout(noteTimeUp, opt.ms || (opt.warn ? 6000 : 4000));
+  renderNote();
+}
+function noteTimeUp(){
+  if(_ptrDown > 0){ _noteWait = true; _noteTimer = setTimeout(()=>{ _ptrDown = 0; hideNote(); }, 4000); return; }
+  hideNote();
+}
+function hideNote(){ _note = null; clearTimeout(_noteTimer); _noteWait = false; renderNote(); }
+function renderNote(){
+  let top = document.getElementById('noteTop');
+  if(!top){ top = document.createElement('div'); top.id = 'noteTop'; top.setAttribute('role','status'); document.body.appendChild(top); }
+  top.innerHTML = '';
+  top.classList.toggle('on', !!_note);
+  document.body.classList.toggle('noting', !!_note);
+  if(_note){
+    const bar = document.createElement('div');
+    bar.className = 'note-bar' + (_note.warn ? ' warn' : '');
+    bar.innerHTML = '<span class="note-ic">' + (_note.warn
+      ? '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="6.5" x2="12" y2="13.5"></line><line x1="12" y1="17.5" x2="12.01" y2="17.5"></line></svg>'
+      : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>')
+      + '</span><span class="note-tx"></span>';
+    bar.querySelector('.note-tx').textContent = _note.text;
+    bar.addEventListener('mousedown', e=>e.preventDefault());   /* v2: fokus (tastatura) ostaje gde je bio */
+    bar.addEventListener('click', e=>{ e.stopPropagation(); if(bar._swiped) return; hideNote(); });   /* v2: dodir zatvara, ne prolazi ispod */
+    /* v3 (Zoran 7.12.2026): gurnuto nagore — obaveštenje prati prst i odlazi; malo pomeranje ili nadole — vraća se */
+    let y0 = null, dy = 0;
+    bar.addEventListener('pointerdown', e=>{ y0 = e.clientY; dy = 0; bar._swiped = false; bar.style.transition = 'none'; try{ bar.setPointerCapture(e.pointerId); }catch(x){} });
+    bar.addEventListener('pointermove', e=>{ if(y0 === null) return; dy = Math.min(0, e.clientY - y0); if(dy < -6) bar._swiped = true;
+      bar.style.transform = 'translateY(' + dy + 'px)'; bar.style.opacity = String(Math.max(0.2, 1 + dy / 160)); });
+    const end = ()=>{ if(y0 === null) return; y0 = null; bar.style.transition = 'transform .18s ease-out, opacity .18s ease-out';
+      if(dy < -30){ bar.style.transform = 'translateY(-140%)'; bar.style.opacity = '0'; setTimeout(()=>{ if(bar.isConnected) hideNote(); }, 180); }
+      else { bar.style.transform = ''; bar.style.opacity = ''; } };
+    bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+    top.appendChild(bar);
+  }
+  updatePopTop();
+}
+
+function updatePopTop(){}   /* Cenovnik: prozori su centrirani, nema --pop-top */
+</script>
 <script>
 (function(){
   "use strict";
@@ -795,7 +856,7 @@ html[data-theme="koza"]{
     reminderDays: 7
   };
 
-  var APP_VERSION = 3; /* svaka objava: +1, isti broj u sw.js (CACHE_NAME) i u linku ?v=N */
+  var APP_VERSION = 4; /* svaka objava: +1, isti broj u sw.js (CACHE_NAME) i u linku ?v=N */
   var CAT_ORDER = ["putnicka","dzip","kombi"];
 
   function loadData(){
@@ -884,15 +945,7 @@ html[data-theme="koza"]{
   var DATA = loadData();
   var state = { activeCat: "putnicka" };
 
-  // ---------- Toast ----------
-  var toastEl = document.getElementById("toast");
-  var toastTimer;
-  function showToast(msg){
-    toastEl.textContent = msg;
-    toastEl.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function(){ toastEl.classList.remove("show"); }, 2200);
-  }
+  // ---------- Obaveštenja: modul obavestenja (showNote) gore; greške sa {warn:true} ----------
 
   // ---------- Back-button handling for overlays (same pattern proven in Kućna apoteka) ----------
   // Every overlay we open pushes one history entry. A real back-button press pops it and
@@ -1304,7 +1357,7 @@ html[data-theme="koza"]{
     saveData();
     closeTopOverlay();
     renderCardList();
-    showToast(cat.prices[menuSize].pinned ? "Zakačeno na vrh" : "Otkačeno sa vrha");
+    showNote(cat.prices[menuSize].pinned ? "Zakačeno na vrh" : "Otkačeno sa vrha");
   });
   cardMenuDeleteBtn.addEventListener("click", function(){
     var catKey = menuCat, sz = menuSize;
@@ -1316,7 +1369,7 @@ html[data-theme="koza"]{
       delete cat.prices[sz];
       saveData();
       renderCardList();
-      showToast("Veličina uklonjena");
+      showNote("Veličina uklonjena");
     });
   });
 
@@ -1359,7 +1412,7 @@ html[data-theme="koza"]{
     var cat = DATA.categories[editingCat];
     var ownVal = parseNum(itemOwnPrice.value);
     if(ownVal === undefined || isNaN(ownVal)){
-      showToast("Unesi cenu");
+      showNote("Unesi cenu", {warn:true});
       return;
     }
     var entry = { own: ownVal };
@@ -1377,7 +1430,7 @@ html[data-theme="koza"]{
     saveData();
     closeTopOverlay();
     renderCardList();
-    showToast("Sačuvano");
+    showNote("Sačuvano");
   });
 
   itemDeleteBtn.addEventListener("click", function(){
@@ -1389,7 +1442,7 @@ html[data-theme="koza"]{
       saveData();
       closeTopOverlay();
       renderCardList();
-      showToast("Veličina uklonjena");
+      showNote("Veličina uklonjena");
     });
   });
 
@@ -1438,10 +1491,10 @@ html[data-theme="koza"]{
   document.getElementById("addSizeSaveBtn").addEventListener("click", function(){
     var cat = DATA.categories[state.activeCat];
     var label = newSizeLabel.value.trim();
-    if(!label){ showToast("Unesi veličinu"); return; }
-    if(cat.sizes.indexOf(label) !== -1){ showToast("Ta veličina već postoji"); return; }
+    if(!label){ showNote("Unesi veličinu", {warn:true}); return; }
+    if(cat.sizes.indexOf(label) !== -1){ showNote("Ta veličina već postoji", {warn:true}); return; }
     var priceVal = parseNum(newSizePrice.value);
-    if(priceVal === undefined || isNaN(priceVal)){ showToast("Unesi cenu"); return; }
+    if(priceVal === undefined || isNaN(priceVal)){ showNote("Unesi cenu", {warn:true}); return; }
     var entry = { own: priceVal };
     var noteVal = newSizeNote.value.trim();
     if(noteVal) entry.note = noteVal;
@@ -1450,7 +1503,7 @@ html[data-theme="koza"]{
     saveData();
     closeTopOverlay();
     renderCardList();
-    showToast("Veličina dodata");
+    showNote("Veličina dodata");
   });
 
   // ---------- TEME (ključ cenovnik_usluga_theme; ide i u bekap) ----------
@@ -1701,7 +1754,7 @@ html[data-theme="koza"]{
           saveData();
           renderPriceEditArea();
           renderCardList();
-          showToast("Veličina uklonjena");
+          showNote("Veličina uklonjena");
         });
       });
     });
@@ -1763,7 +1816,7 @@ html[data-theme="koza"]{
     renderCardList();
     checkBackupBanner();
     closeLevels(2);   // pod-ekran Cene + ekran podešavanja, jednim korakom istorije
-    showToast("Sačuvano");
+    showNote("Sačuvano");
   }
 
   function refreshLastBackupNote(){
@@ -1796,7 +1849,7 @@ html[data-theme="koza"]{
     saveData();
     refreshLastBackupNote();
     checkBackupBanner();
-    showToast("Bekap izvezen");
+    showNote("Bekap izvezen");
   }
 
   var importFile = document.getElementById("importFile");
@@ -1822,9 +1875,9 @@ html[data-theme="koza"]{
           renderCardList();
           refreshLastBackupNote();
           checkBackupBanner();
-          showToast("Bekap uvezen");
+          showNote("Bekap uvezen");
         }catch(err){
-          showToast("Fajl nije validan bekap");
+          showNote("Fajl nije validan bekap", {warn:true});
         }
         importFile.value = "";
       });
@@ -1893,7 +1946,7 @@ html[data-theme="koza"]{
       delete DATA.qrCodeImage;
       saveData();
       closeTopOverlay();
-      showToast("QR kod uklonjen");
+      showNote("QR kod uklonjen");
     });
   });
   qrFileInput.addEventListener("change", function(e){
@@ -1906,10 +1959,10 @@ html[data-theme="koza"]{
       DATA.qrCodeImage = evt.target.result;
       if(saveData()){
         showQrViewer();
-        showToast("QR kod sačuvan");
+        showNote("QR kod sačuvan");
       } else {
         DATA.qrCodeImage = previous;
-        showToast("Slika je prevelika za čuvanje — probaj manju sliku");
+        showNote("Slika je prevelika za čuvanje — probaj manju sliku", {warn:true});
       }
     };
     reader.readAsDataURL(file);
